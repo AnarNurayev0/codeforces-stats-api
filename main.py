@@ -1,6 +1,7 @@
 from fastapi import FastAPI, status, HTTPException
 # from fastapi.responses import HTMLResponse
 from services import profile as p
+from services import general as g
 from services import status as s
 
 
@@ -84,6 +85,30 @@ def tags(username:str) -> dict[str, int]:
 
     response = p.submission_tags(username=username)
 
+    if not response:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND)
+
+    return response
+
+
+
+@app.get("/contests", status_code=status.HTTP_200_OK, tags=["General"])
+def contests():
+
+    response = g.contests()
+    
+    if not response:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND)
+
+    return response
+
+
+
+@app.get("/users", status_code=status.HTTP_200_OK, tags=["General"])
+def contests():
+
+    response = g.users()
+    
     if not response:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND)
 

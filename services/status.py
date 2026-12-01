@@ -6,6 +6,3 @@ def health_check():
 
     if data['status'] == "OK":
         return True
-
-
-# health_check()

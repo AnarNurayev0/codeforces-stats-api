@@ -152,3 +152,51 @@ def submission_tags(username:str):
     # fixed_sorted_tags = json.dumps(sorted_tags, indent=4, sort_keys=False)
     
     return sorted_tags
+
+
+
+def contests():
+
+    data = requests.get(f"https://codeforces.com/api/contest.list?gym=false").json()
+     
+    if data["status"] == "FAILED":
+        return None
+
+    contests = data["result"]
+
+    upcoming_contests = [{
+        "id": contest["id"],
+        "name": contest["name"],
+        "type": contest["type"],
+        "status": "UPCOMING",
+        "link": f"https://codeforces.com/contest/{contest["id"]}"
+    } for contest in contests if contest["phase"] == "BEFORE"]
+
+    active_contests = [{
+        "id": contest["id"],
+        "name": contest["name"],
+        "type": contest["type"],
+        "status": "ACTIVE",
+        "link": f"https://codeforces.com/contest/{contest["id"]}"
+    } for contest in contests if contest["phase"] == "CODING"]
+
+    finished_contests = [{
+        "id": contest["id"],
+        "name": contest["name"],
+        "type": contest["type"],
+        "status": "FINISHED",
+        "link": f"https://codeforces.com/contest/{contest["id"]}"
+    } for contest in contests if contest["phase"] == "FINISHED"]
+
+    r_data = {
+        "upcoming_contests": upcoming_contests,
+        "active_contests": active_contests,
+        "finished_contests": finished_contests
+    }
+
+    # r_data = json.dumps(r_data, indent=4, sort_keys=False)
+
+    # print(r_data)
+    return r_data
+
+# contests()

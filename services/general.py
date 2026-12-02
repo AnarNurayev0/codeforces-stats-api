@@ -60,7 +60,8 @@ def users():
     fixed_users = [{
         "username": user["handle"],
         "rating": user["rating"],
-        "rank": user["rank"]
+        "rank": user["rank"],
+        "country": user["country"] if "country" in user else "",
     }for user in users] 
 
     r_data = {

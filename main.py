@@ -50,25 +50,7 @@ def root() -> dict[str, str]:
     PROFILE
 
 """
-
-@v1_router.get("/users/compare", status_code=status.HTTP_200_OK, tags=["Profile"])
-def compare(handles: str):
-    names = [h.strip() for h in handles.split(",") if h.strip()]
-
-    if len(names) != 2:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Exact 2 handles!: ?handles=a,b",
-        )
-
-    a, b = names
-    if a.lower() == b.lower():
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Handles must be different!",
-        )
-
-    return a, b
+    
 
 
 @v1_router.get("/users/{username}", status_code=status.HTTP_200_OK, tags=["Profile"])
@@ -209,4 +191,29 @@ def contests():
     if not response:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND)
 
+    return response
+
+@v1_router.get("/compare", status_code=status.HTTP_200_OK, tags=["General"])
+def compare(handles: str):
+    
+    names = [h.strip() for h in handles.split(",") if h.strip()]
+
+    if len(names) != 2:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Exact 2 handles!: ?handles=a,b",
+        )
+
+    a, b = names
+    if a.lower() == b.lower():
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Handles must be different!",
+        )
+
+    response = g.compare(user1=a, user2=b)
+
+    if not response:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND)
+    
     return response

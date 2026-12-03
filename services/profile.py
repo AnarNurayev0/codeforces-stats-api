@@ -1,21 +1,20 @@
-from datetime import datetime, timezone, timedelta
+from .cache import fetch_profile_api, fetch_status_api
+from datetime import datetime, timezone
 from fastapi.responses import Response
 from collections import defaultdict
 from collections import Counter
 import matplotlib.pyplot as plt
 import numpy as np
-import requests
 import random
 import json
 import io
 
-def personal_data(username:str) -> dict[str, str | int]:
-    
-    data = requests.get(f"https://codeforces.com/api/user.info?handles={username}&checkHistoricHandles=false").json()   
 
-    # fixed_data = json.dumps(data, indent=4, sort_keys=True)
-    
-    # print(data)
+def personal_data(username: str) -> dict[str, str | int] | None:
+    try:
+        data = fetch_profile_api("user.info", (("handles", username), ("checkHistoricHandles", "false")))
+    except Exception:
+        return None
 
     if data["status"] == "FAILED":
         return None
@@ -28,30 +27,32 @@ def personal_data(username:str) -> dict[str, str | int]:
         "country": user.get("country", ""),
         "city": user.get("city", ""),
         "rating": user.get("rating", 0),
-        "rank": user.get("rank", ""),
+        "max_rating": user.get("maxRating", 0),
+        "rank": user.get("rank", "unrated"),
         "contribution": user.get("contribution", 0),
         "organization": user.get("organization", "")
     }
- 
+
     return r_data
-    # return (fixed_data)
 
 
-def rating_history(username:str) -> dict[str, str | int | list]:
-
-    data = requests.get(f"https://codeforces.com/api/user.rating?handle={username}").json()
+def rating_history(username: str) -> dict[str, str | int | list] | None:
+    try:
+        data = fetch_profile_api("user.rating", (("handle", username),))
+    except Exception:
+        return None
 
     if data["status"] == "FAILED":
-            return None
-    
+        return None
+
     history = data["result"]
 
     ratings = [{
-         "contest_id": contest['contestId'],
-         "contest_name": contest["contestName"],
-         "rank": contest["rank"],
-         "old_rating": contest["oldRating"],
-         "new_rating": contest["newRating"],
+        "contest_id": contest["contestId"],
+        "contest_name": contest["contestName"],
+        "rank": contest["rank"],
+        "old_rating": contest["oldRating"],
+        "new_rating": contest["newRating"],
     } for contest in history]
 
     r_data = {
@@ -59,22 +60,21 @@ def rating_history(username:str) -> dict[str, str | int | list]:
         "contests": ratings
     }
 
-    # fixed_data = json.dumps(r_data, indent=4, sort_keys=False)
-    # print(r_data)
-
     return r_data
 
 
-def rating_stats(username:str):
-     
-    data = requests.get(f"https://codeforces.com/api/user.rating?handle={username}").json()
-    
+def rating_stats(username: str):
+    try:
+        data = fetch_profile_api("user.rating", (("handle", username),))
+    except Exception:
+        return None
+
     if data["status"] == "FAILED":
-            return None
-    
+        return None
+
     history = data["result"]
 
-    ratings = [contest["oldRating"] for contest in history]
+    ratings = [contest["newRating"] for contest in history]
 
     arr = np.array(ratings)
 
@@ -93,75 +93,66 @@ def rating_stats(username:str):
     return Response(content=buf.getvalue(), media_type="image/png")
 
 
+def submissions(username: str, start: int = None, count: int = None):
+    params = [("handle", username)]
+    if start is not None:
+        params.append(("from", start))
+    if count is not None:
+        params.append(("count", count))
 
-def submissions(username:str, start:int, count:int):
-
-    if start and count:
-        data = requests.get(f"https://codeforces.com/api/user.status?handle={username}&from={start}&count={count}").json() 
-    elif start:
-        data = requests.get(f"https://codeforces.com/api/user.status?handle={username}&from={start}").json() 
-    elif count:
-        data = requests.get(f"https://codeforces.com/api/user.status?handle={username}&count={count}").json() 
-    else:
-        data = requests.get(f"https://codeforces.com/api/user.status?handle={username}").json()
+    try:
+        data = fetch_status_api("user.status", tuple(params))
+    except Exception:
+        return None
 
     if data["status"] == "FAILED":
         return None
 
     subms = data["result"]
 
-    count = (len(subms) - 1)
+    fixed_data = []
+    for contest in subms:
+        contest_id = contest.get("contestId")
+        index = contest["problem"]["index"]
 
-    # print(subms)
-
-    fixed_data =[{
-        "contest_id": contest["contestId"],
-        "index": contest["problem"]["index"],
-        "name": contest["problem"]["name"],
-        "rating": contest["problem"]["rating"] if "rating" in contest["problem"] else None,
-        "tags": contest["problem"]["tags"],
-        "verdict": contest["verdict"],
-        "programming_language": contest["programmingLanguage"],
-        "submitted_at": datetime.fromtimestamp(
-            contest["creationTimeSeconds"], tz=timezone.utc
-        ).isoformat(),
-        "link": f"https://codeforces.com/contest/{contest["contestId"]}/problem/{contest["problem"]["index"]}"
-
-    } for contest in subms]
+        fixed_data.append({
+            "contest_id": contest_id,
+            "index": index,
+            "name": contest["problem"]["name"],
+            "rating": contest["problem"].get("rating"),
+            "tags": contest["problem"]["tags"],
+            "verdict": contest.get("verdict"),
+            "programming_language": contest["programmingLanguage"],
+            "submitted_at": datetime.fromtimestamp(
+                contest["creationTimeSeconds"], tz=timezone.utc
+            ).isoformat(),
+            "link": f"https://codeforces.com/contest/{contest_id}/problem/{index}" if contest_id else None
+        })
 
     response = {
-        "total_submissions": count,
+        "total_submissions": len(fixed_data),
         "submissions": fixed_data
     }
-
-    # print(count)
-
-    # fixed_data = json.dumps(subms, indent=4, sort_keys=False)
-    # print(fixed_data)
 
     return response
 
 
-def verdict_submissions(username:str, start:int, count:int):
+def verdict_submissions(username: str, start: int = None, count: int = None):
+    params = [("handle", username)]
+    if start is not None:
+        params.append(("from", start))
+    if count is not None:
+        params.append(("count", count))
 
-    if start and count:
-        data = requests.get(f"https://codeforces.com/api/user.status?handle={username}&from={start}&count={count}").json() 
-    elif start:
-        data = requests.get(f"https://codeforces.com/api/user.status?handle={username}&from={start}").json() 
-    elif count:
-        data = requests.get(f"https://codeforces.com/api/user.status?handle={username}&count={count}").json() 
-    else:
-        data = requests.get(f"https://codeforces.com/api/user.status?handle={username}").json()
-
+    try:
+        data = fetch_status_api("user.status", tuple(params))
+    except Exception:
+        return None
 
     if data["status"] == "FAILED":
         return None
 
     subms = data["result"]
-
-    # count = (len(subms) - 1)
-
-    # print(subms)
 
     VERDICT_KEYS = {
         "OK": "acc_subs",
@@ -184,10 +175,13 @@ def verdict_submissions(username:str, start:int, count:int):
         target_key = VERDICT_KEYS.get(verdict, "others")
 
         problem = contest["problem"]
+        contest_id = contest.get("contestId")
+        index = problem["index"]
+
         grouped_subs[target_key]["count"] += 1
         grouped_subs[target_key]["submissions"].append({
-            "contest_id": contest.get("contestId"),
-            "index": problem["index"],
+            "contest_id": contest_id,
+            "index": index,
             "name": problem["name"],
             "rating": problem.get("rating"),
             "tags": problem["tags"],
@@ -196,7 +190,7 @@ def verdict_submissions(username:str, start:int, count:int):
             "submitted_at": datetime.fromtimestamp(
                 contest["creationTimeSeconds"], tz=timezone.utc
             ).isoformat(),
-            "link": f"https://codeforces.com/contest/{contest["contestId"]}/problem/{contest["problem"]["index"]}"
+            "link": f"https://codeforces.com/contest/{contest_id}/problem/{index}" if contest_id else None
         })
 
     response = {
@@ -204,26 +198,20 @@ def verdict_submissions(username:str, start:int, count:int):
         "submissions": grouped_subs
     }
 
-    # print(count)
-
-    # fixed_data = json.dumps(subms, indent=4, sort_keys=False)
-    # print(fixed_data)
-
     return response
 
 
-def language_submissions(username:str, start:int, count:int):
+def language_submissions(username: str, start: int = None, count: int = None):
+    params = [("handle", username)]
+    if start is not None:
+        params.append(("from", start))
+    if count is not None:
+        params.append(("count", count))
 
-    if start and count:
-        data = requests.get(f"https://codeforces.com/api/user.status?handle={username}&from={start}&count={count}").json() 
-    elif start:
-        data = requests.get(f"https://codeforces.com/api/user.status?handle={username}&from={start}").json() 
-    elif count:
-        data = requests.get(f"https://codeforces.com/api/user.status?handle={username}&count={count}").json() 
-    else:
-        data = requests.get(f"https://codeforces.com/api/user.status?handle={username}").json()
-
-
+    try:
+        data = fetch_status_api("user.status", tuple(params))
+    except Exception:
+        return None
 
     if data["status"] == "FAILED":
         return None
@@ -234,11 +222,13 @@ def language_submissions(username:str, start:int, count:int):
     for contest in subms:
         lang = contest.get("programmingLanguage") or "Unknown"
         problem = contest["problem"]
+        contest_id = contest.get("contestId")
+        index = problem["index"]
 
         grouped_subs[lang]["count"] += 1
         grouped_subs[lang]["submissions"].append({
-            "contest_id": contest.get("contestId"),
-            "index": problem["index"],
+            "contest_id": contest_id,
+            "index": index,
             "name": problem["name"],
             "rating": problem.get("rating"),
             "tags": problem["tags"],
@@ -247,7 +237,7 @@ def language_submissions(username:str, start:int, count:int):
             "submitted_at": datetime.fromtimestamp(
                 contest["creationTimeSeconds"], tz=timezone.utc
             ).isoformat(),
-            "link": f"https://codeforces.com/contest/{contest["contestId"]}/problem/{contest["problem"]["index"]}"
+            "link": f"https://codeforces.com/contest/{contest_id}/problem/{index}" if contest_id else None
         })
 
     return {
@@ -256,33 +246,43 @@ def language_submissions(username:str, start:int, count:int):
     }
 
 
-def rating_submissions(username:str, start:int, count:int):
+def rating_submissions(username: str, start: int = None, count: int = None):
+    params = [("handle", username)]
+    if start is not None:
+        params.append(("from", start))
+    if count is not None:
+        params.append(("count", count))
 
-    if start and count:
-        data = requests.get(f"https://codeforces.com/api/user.status?handle={username}&from={start}&count={count}").json() 
-    elif start:
-        data = requests.get(f"https://codeforces.com/api/user.status?handle={username}&from={start}").json() 
-    elif count:
-        data = requests.get(f"https://codeforces.com/api/user.status?handle={username}&count={count}").json() 
-    else:
-        data = requests.get(f"https://codeforces.com/api/user.status?handle={username}").json()
-
-
+    try:
+        data = fetch_status_api("user.status", tuple(params))
+    except Exception:
+        return None
 
     if data["status"] == "FAILED":
         return None
 
     subms = data["result"]
     grouped_subs = defaultdict(lambda: {"count": 0, "submissions": []})
+    seen = set()
 
     for contest in subms:
+        if contest.get("verdict") != "OK":
+            continue
+
         problem = contest["problem"]
-        rating = str(problem["rating"]) if "rating" in problem else "unrated"
+        rating = str(problem["rating"]) if problem.get("rating") is not None else "unrated"
+        contest_id = contest.get("contestId")
+        index = problem["index"]
+        prob_id = f"{contest_id or contest.get('problemsetName')}{index}"
+
+        if prob_id in seen:
+            continue
+        seen.add(prob_id)
 
         grouped_subs[rating]["count"] += 1
         grouped_subs[rating]["submissions"].append({
-            "contest_id": contest.get("contestId"),
-            "index": problem["index"],
+            "contest_id": contest_id,
+            "index": index,
             "name": problem["name"],
             "rating": problem.get("rating"),
             "tags": problem["tags"],
@@ -291,64 +291,102 @@ def rating_submissions(username:str, start:int, count:int):
             "submitted_at": datetime.fromtimestamp(
                 contest["creationTimeSeconds"], tz=timezone.utc
             ).isoformat(),
-            "link": f"https://codeforces.com/contest/{contest["contestId"]}/problem/{contest["problem"]["index"]}"
+            "link": f"https://codeforces.com/contest/{contest_id}/problem/{index}" if contest_id else None
         })
 
     return {
-        "total_submissions": len(subms),
+        "total_submissions": sum(v["count"] for v in grouped_subs.values()),
         "submissions": dict(grouped_subs)
     }
 
 
+def submission_tags(username: str):
+    try:
+        data = fetch_status_api("user.status", (("handle", username),))
+    except Exception:
+        return None
 
-def submission_tags(username:str):
-
-    data = requests.get(f"https://codeforces.com/api/user.status?handle={username}").json()
-    
     if data["status"] == "FAILED":
         return None
 
     subms = data["result"]
 
-    tags_list =[contest["problem"]["tags"] for contest in subms if contest["verdict"] == "OK"]
+    seen = set()
+    tags_list = []
 
-    # print(fixed_data)
+    for contest in subms:
+        if contest.get("verdict") != "OK":
+            continue
+        prob_id = f"{contest.get('contestId') or contest.get('problemsetName')}{contest['problem']['index']}"
+        if prob_id in seen:
+            continue
+        seen.add(prob_id)
+        tags_list.append(contest["problem"]["tags"])
 
     tag_counts = Counter(tag for sublist in tags_list for tag in sublist)
-    
+
     sorted_tags = dict(tag_counts.most_common())
-    
-    # fixed_sorted_tags = json.dumps(sorted_tags, indent=4, sort_keys=False)
-    
+
     return sorted_tags
 
 
+def grouped_submission_tags(username: str):
+    try:
+        data = fetch_status_api("user.status", (("handle", username),))
+    except Exception:
+        return None
 
-def grouped_submission_tags(username:str):
-     
-    data = requests.get(f"https://codeforces.com/api/user.status?handle={username}").json()
-        
     if data["status"] == "FAILED":
         return None
 
     subms = data["result"]
 
-    tags_list =[contest["problem"]["tags"] for contest in subms if contest["verdict"] == "OK"]
+    seen = set()
+    grouped_tags = defaultdict(lambda: {"count": 0, "submissions": []})
 
-    # print(fixed_data)
+    for contest in subms:
+        if contest.get("verdict") != "OK":
+            continue
 
-    tag_counts = Counter(tag for sublist in tags_list for tag in sublist)
-    
-    sorted_tags = dict(tag_counts.most_common())
-    
-    # fixed_sorted_tags = json.dumps(sorted_tags, indent=4, sort_keys=False)
-    
+        problem = contest["problem"]
+        contest_id = contest.get("contestId")
+        index = problem["index"]
+        prob_id = f"{contest_id or contest.get('problemsetName')}{index}"
+
+        if prob_id in seen:
+            continue
+        seen.add(prob_id)
+
+        sub_obj = {
+            "contest_id": contest_id,
+            "index": index,
+            "name": problem["name"],
+            "rating": problem.get("rating"),
+            "tags": problem["tags"],
+            "verdict": contest.get("verdict"),
+            "programming_language": contest["programmingLanguage"],
+            "submitted_at": datetime.fromtimestamp(
+                contest["creationTimeSeconds"], tz=timezone.utc
+            ).isoformat(),
+            "link": f"https://codeforces.com/contest/{contest_id}/problem/{index}" if contest_id else None
+        }
+
+        for tag in problem["tags"]:
+            grouped_tags[tag]["count"] += 1
+            grouped_tags[tag]["submissions"].append(sub_obj)
+
+    sorted_tags = dict(
+        sorted(grouped_tags.items(), key=lambda item: item[1]["count"], reverse=True)
+    )
+
     return sorted_tags
-
 
 
 def unsolved(username: str):
-    data = requests.get(f"https://codeforces.com/api/user.status?handle={username}").json()
+    try:
+        data = fetch_status_api("user.status", (("handle", username),))
+    except Exception:
+        return None
 
     if data["status"] == "FAILED":
         return None
@@ -390,14 +428,15 @@ def unsolved(username: str):
         "submissions": unsolved_list,
     }
 
-def random_unsolved_problem(username:str):
 
+def random_unsolved_problem(username: str):
     data = unsolved(username=username)
+
+    if not data:
+        return None
 
     unsolved_problems = data.get("submissions")
 
     random_problem = random.choice(unsolved_problems) if unsolved_problems else None
 
     return random_problem
-
-
